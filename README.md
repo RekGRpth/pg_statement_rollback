@@ -134,9 +134,16 @@ the on disk scan of pg_subtrans.
 Call to CTE or functions with nested write statements are detected and the
 automatic savepoint is executed after the execution of the main statement. 
 
-You can disable this feature by setting this directive to off. For example
-if you are calling custom C functions that are writing directly into tables
-that are not detected as write statements.
+Functions written in C that are writing directly, like the large object
+functions, are also detected, including when they are called by the driver
+with a function call message.
+
+What is done by a function without writing anything is not detected, for
+example `SELECT set_config('work_mem', '8MB', false)`, `SELECT pg_notify('c', '')`
+or `SELECT pg_advisory_xact_lock(1)`. This is lost if the next statement fails
+and is rolled back to the automatic savepoint. If this is a problem you can
+disable this feature by setting this directive to off, an automatic savepoint
+is then issued after each SELECT.
 
 
 ### [Use of the extension](#use-of-the-extension)
@@ -165,6 +172,26 @@ and add
 at end of the file.
 
 See files in test/sql/ for some examples of use.
+
+#### Exporting a snapshot
+
+With the extension enabled, a read write transaction always runs inside the
+subtransaction of the automatic savepoint. PostgreSQL does not allow
+`pg_export_snapshot()` in a subtransaction, so the function fails there with:
+
+    ERROR:  cannot export a snapshot from a subtransaction
+
+To export a snapshot use a read only transaction, where no automatic savepoint
+is created:
+
+    BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
+    SELECT pg_export_snapshot();
+
+or disable the extension in the session before the transaction starts:
+
+    SET pg_statement_rollback.enabled TO off;
+
+pg_dump is not concerned, it sets its transaction read only.
 
 
 ### [Performances](performances)
